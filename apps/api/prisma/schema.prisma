@@ -1,0 +1,126 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum VisitType {
+  APPOINTMENT
+  WALK_IN
+}
+
+enum UrgencyLevel {
+  ROUTINE
+  URGENT
+}
+
+enum VisitStatus {
+  WAITING
+  IN_PROGRESS
+  COMPLETED
+  NO_SHOW
+  CANCELLED
+}
+
+enum ResourceKind {
+  DOCTOR
+  STATION
+}
+
+enum ResourceStatus {
+  AVAILABLE
+  BUSY
+  DELAYED
+  DOWN
+}
+
+enum StepStatus {
+  BLOCKED
+  READY
+  IN_PROGRESS
+  COMPLETED
+  SKIPPED
+}
+
+model TestType {
+  id             String       @id @default(cuid())
+  code           String       @unique
+  name           String
+  avgDurationMin Int
+  resourceKind   ResourceKind
+  steps          VisitStep[]
+  createdAt      DateTime     @default(now())
+}
+
+model Resource {
+  id                 String         @id @default(cuid())
+  code               String         @unique
+  name               String
+  kind               ResourceKind
+  supportedTestCodes String[]
+  status             ResourceStatus @default(AVAILABLE)
+  shiftLabel         String         @default("08:00 - 16:00")
+  unavailableUntil   DateTime?
+  statusReason       String?
+  assignedSteps      VisitStep[]
+  updatedAt          DateTime       @updatedAt
+  createdAt          DateTime       @default(now())
+}
+
+model Visit {
+  id                  String       @id @default(cuid())
+  tokenNumber         String       @unique
+  patientName         String
+  patientAge          Int
+  visitType           VisitType
+  urgency             UrgencyLevel @default(ROUTINE)
+  status              VisitStatus  @default(WAITING)
+  manualPriorityBoost Int          @default(0)
+  scheduledAt         DateTime?
+  arrivedAt           DateTime     @default(now())
+  completedAt         DateTime?
+  notes               String?
+  steps               VisitStep[]
+  events              QueueEvent[]
+  createdAt           DateTime     @default(now())
+  updatedAt           DateTime     @updatedAt
+}
+
+model VisitStep {
+  id                 String     @id @default(cuid())
+  visitId            String
+  visit              Visit      @relation(fields: [visitId], references: [id], onDelete: Cascade)
+  testTypeId         String
+  testType           TestType   @relation(fields: [testTypeId], references: [id])
+  stepOrder          Int
+  dependsOnStepIds   String[]   @default([])
+  assignedResourceId String?
+  assignedResource   Resource?  @relation(fields: [assignedResourceId], references: [id])
+  status             StepStatus @default(READY)
+  estimatedWaitMin   Int        @default(0)
+  priorityScore      Float      @default(0)
+  readyAt            DateTime?
+  startedAt          DateTime?
+  completedAt        DateTime?
+  createdAt          DateTime   @default(now())
+  updatedAt          DateTime   @updatedAt
+
+  @@index([status, priorityScore])
+  @@index([visitId])
+}
+
+model QueueEvent {
+  id        String   @id @default(cuid())
+  visitId   String?
+  visit     Visit?   @relation(fields: [visitId], references: [id], onDelete: SetNull)
+  eventType String
+  message   String
+  payload   Json?
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+}
+
