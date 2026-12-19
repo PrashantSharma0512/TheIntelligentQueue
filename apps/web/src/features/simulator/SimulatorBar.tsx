@@ -1,4 +1,4 @@
-'use client';
+ 'use client';
 
 import { useState } from 'react';
 import { AlertTriangle, Flame, Clock, Wrench, UserPlus, RotateCcw, ChevronDown, ChevronUp } from 'lucide-react';

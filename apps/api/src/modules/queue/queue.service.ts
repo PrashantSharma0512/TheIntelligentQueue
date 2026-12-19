@@ -62,6 +62,9 @@ function toEngineResources(
   });
 }
 
+let lastRecalcAt = 0;
+const RECALC_TTL_MS = 30_000;
+
 export async function recalculateQueue() {
   const now = new Date();
   const [readyRows, resourceRows] = await Promise.all([
@@ -90,23 +93,38 @@ export async function recalculateQueue() {
   const engineResources = toEngineResources(resourceRows);
   const estimates = estimateQueueWaitTimes(engineSteps, engineResources, now);
 
-  const updates = Array.from(estimates.entries()).map(([stepId, est]) =>
-    prisma.visitStep.update({
-      where: { id: stepId },
-      data: {
-        priorityScore: est.breakdown.score,
-        estimatedWaitMin: est.estimatedWaitMin,
-      },
-    }),
-  );
+  const changedRows = readyRows
+    .map((row) => {
+      const est = estimates.get(row.id);
+      if (!est) return null;
+      if (row.priorityScore === est.breakdown.score && row.estimatedWaitMin === est.estimatedWaitMin) {
+        return null;
+      }
+      return { id: row.id, score: est.breakdown.score, wait: est.estimatedWaitMin };
+    })
+    .filter((r): r is { id: string; score: number; wait: number } => r !== null);
 
-  if (updates.length > 0) {
-    await prisma.$transaction(updates);
+  if (changedRows.length > 0) {
+    const values = Prisma.join(
+      changedRows.map((r) => Prisma.sql`(${r.id}, ${r.score}::double precision, ${r.wait}::integer)`),
+    );
+    await prisma.$executeRaw`
+      UPDATE "VisitStep" AS vs
+      SET "priorityScore" = v.score,
+          "estimatedWaitMin" = v.wait,
+          "updatedAt" = NOW()
+      FROM (VALUES ${values}) AS v(id, score, wait)
+      WHERE vs.id = v.id
+    `;
   }
+
+  lastRecalcAt = Date.now();
 }
 
 export async function getLiveQueueState() {
-  await recalculateQueue();
+  if (Date.now() - lastRecalcAt > RECALC_TTL_MS) {
+    await recalculateQueue();
+  }
   const now = new Date();
 
   const [steps, resources, events, testTypes] = await Promise.all([

@@ -53,6 +53,8 @@ model TestType {
   resourceKind   ResourceKind
   steps          VisitStep[]
   createdAt      DateTime     @default(now())
+
+  @@index([resourceKind, code])
 }
 
 model Resource {
@@ -68,6 +70,9 @@ model Resource {
   assignedSteps      VisitStep[]
   updatedAt          DateTime       @updatedAt
   createdAt          DateTime       @default(now())
+
+  @@index([kind, status, code])
+  @@index([status])
 }
 
 model Visit {
@@ -87,6 +92,10 @@ model Visit {
   events              QueueEvent[]
   createdAt           DateTime     @default(now())
   updatedAt           DateTime     @updatedAt
+
+  @@index([status, arrivedAt])
+  @@index([arrivedAt])
+  @@index([patientName])
 }
 
 model VisitStep {
@@ -108,8 +117,10 @@ model VisitStep {
   createdAt          DateTime   @default(now())
   updatedAt          DateTime   @updatedAt
 
-  @@index([status, priorityScore])
-  @@index([visitId])
+  @@index([status, priorityScore, readyAt])
+  @@index([visitId, stepOrder])
+  @@index([assignedResourceId, status])
+  @@index([testTypeId, status])
 }
 
 model QueueEvent {
@@ -122,5 +133,7 @@ model QueueEvent {
   createdAt DateTime @default(now())
 
   @@index([createdAt])
+  @@index([visitId, createdAt])
+  @@index([eventType, createdAt])
 }
 

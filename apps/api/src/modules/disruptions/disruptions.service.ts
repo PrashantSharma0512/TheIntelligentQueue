@@ -1,4 +1,4 @@
-import { ResourceKind, ResourceStatus, UrgencyLevel, VisitType } from '@prisma/client';
+import { ResourceKind, ResourceStatus, StepStatus, UrgencyLevel, VisitStatus, VisitType } from '@prisma/client';
 import { seedDatabase } from '../../shared/db/seed';
 import { prisma } from '../../shared/db/prisma';
 import { AppError } from '../../shared/middleware/errorHandler';
@@ -56,8 +56,9 @@ export async function runDisruptionScenario(scenario: SimulationScenario) {
   }
 
   if (scenario === 'MORNING_RUSH') {
-    const [testTypes, existingCount] = await Promise.all([
+    const [testTypes, existingTokens, existingCount] = await Promise.all([
       prisma.testType.findMany({ orderBy: { code: 'asc' } }),
+      prisma.visit.findMany({ select: { tokenNumber: true } }),
       prisma.visit.count(),
     ]);
 
@@ -65,22 +66,61 @@ export async function runDisruptionScenario(scenario: SimulationScenario) {
       throw new AppError(400, 'No test types found in database.');
     }
 
-    const batchSize = 8;
-    for (let i = 0; i < batchSize; i++) {
-      const isAppt = i % 2 === 0;
-      const testType = testTypes[i % testTypes.length];
-      await createVisit({
-        patientName: `Rush Patient #${existingCount + i + 1}`,
-        patientAge: 25 + ((i * 7) % 45),
-        visitType: isAppt ? VisitType.APPOINTMENT : VisitType.WALK_IN,
-        urgency: UrgencyLevel.ROUTINE,
-        scheduledAt: isAppt ? new Date(now.getTime() + 10 * 60_000).toISOString() : null,
-        testCodes: [testType.code],
-        finalStepDependsOnPrevious: false,
-        notes: 'Rush arrival batch',
-      });
-    }
+    const nextSuffix = (prefix: string) => {
+      let max = 99;
+      for (const row of existingTokens) {
+        if (row.tokenNumber.startsWith(`${prefix}-`)) {
+          const n = Number.parseInt(row.tokenNumber.slice(prefix.length + 1), 10);
+          if (!Number.isNaN(n) && n > max) max = n;
+        }
+      }
+      return max + 1;
+    };
 
+    let nextAppt = nextSuffix('A');
+    let nextWalkIn = nextSuffix('W');
+    const batchSize = 8;
+
+    await prisma.$transaction(async (tx) => {
+      for (let i = 0; i < batchSize; i++) {
+        const isAppt = i % 2 === 0;
+        const testType = testTypes[i % testTypes.length];
+        const tokenNumber = isAppt
+          ? `A-${String(nextAppt++).padStart(3, '0')}`
+          : `W-${String(nextWalkIn++).padStart(3, '0')}`;
+
+        await tx.visit.create({
+          data: {
+            tokenNumber,
+            patientName: `Rush Patient #${existingCount + i + 1}`,
+            patientAge: 25 + ((i * 7) % 45),
+            visitType: isAppt ? VisitType.APPOINTMENT : VisitType.WALK_IN,
+            urgency: UrgencyLevel.ROUTINE,
+            status: VisitStatus.WAITING,
+            scheduledAt: isAppt ? new Date(now.getTime() + 10 * 60_000) : null,
+            arrivedAt: now,
+            notes: 'Rush arrival batch',
+            steps: {
+              create: {
+                testTypeId: testType.id,
+                stepOrder: 1,
+                status: StepStatus.READY,
+                readyAt: now,
+              },
+            },
+          },
+        });
+      }
+
+      await tx.queueEvent.create({
+        data: {
+          eventType: 'MORNING_RUSH',
+          message: `Morning rush: ${batchSize} new patients checked in across DB test types.`,
+        },
+      });
+    });
+
+    await recalculateQueue();
     const msg = `Morning rush: ${batchSize} new patients checked in across DB test types.`;
     broadcaster.broadcast({ type: 'DISRUPTION_TRIGGERED', message: msg });
     return { scenario, message: msg };
