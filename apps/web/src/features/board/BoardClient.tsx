@@ -38,7 +38,10 @@ export function BoardClient({ initialData }: { initialData: LiveQueueState | nul
             </p>
           </div>
           {data?.serverTime && (
-            <div className="text-xs text-slate-500 bg-white px-3 py-1.5 rounded-lg border border-slate-200">
+            <div
+              suppressHydrationWarning
+              className="text-xs text-slate-500 bg-white px-3 py-1.5 rounded-lg border border-slate-200"
+            >
               Last updated: {new Date(data.serverTime).toLocaleTimeString()}
             </div>
           )}

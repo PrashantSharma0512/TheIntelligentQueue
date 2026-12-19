@@ -180,7 +180,10 @@ export function OverviewClient({ initialData, initialEvents }: OverviewClientPro
                   </span>
                   <span className="text-slate-700 break-words">{ev.message}</span>
                 </div>
-                <span className="text-xs text-slate-400 whitespace-nowrap self-end sm:self-auto">
+                <span
+                  suppressHydrationWarning
+                  className="text-xs text-slate-400 whitespace-nowrap self-end sm:self-auto"
+                >
                   {new Date(ev.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                 </span>
               </div>
